@@ -17,16 +17,6 @@
 #include <LittleFS.h>
 #include <M5GFX.h>
 
-#define VERSION "1.0"
-
-// Sentinel for an invalid/unavailable sensor reading.
-// NaN propagates safely through float comparisons (always false),
-// so control logic that guards with e.g. tSolar < 300.0f will
-// correctly skip a faulted sensor without any extra checks.
-constexpr float SENSOR_INVALID = NAN;
-
-inline bool isValid(float v) { return !isnan(v); }
-
 // ─── Optional features ───────────────────────────────────────────────────────
 #ifdef USE_WEBSERVER
 #  include <AsyncTCP.h>
@@ -47,6 +37,16 @@ inline bool isValid(float v) { return !isnan(v); }
 #include <Adafruit_MAX31865.h>
 
 #include "localconfig.h"   // STA_SSID, STA_PASSWORD
+
+#define VERSION "1.0"
+
+// Sentinel for an invalid/unavailable sensor reading.
+// NaN propagates safely through float comparisons (always false),
+// so control logic that guards with e.g. tSolar < 300.0f will
+// correctly skip a faulted sensor without any extra checks.
+constexpr float SENSOR_INVALID = NAN;
+
+inline bool isValid(float v) { return !isnan(v); }
 
 // ─────────────────────────────────────────────────────────────────────────────
 //  Pin definitions
@@ -171,7 +171,6 @@ class FlowMeter {
 public:
   volatile uint64_t uliter   = 0;   // accumulated micro-litres
   volatile uint32_t lastTime = 0;
-  volatile uint32_t pulses   = 0;   // raw ISR pulse counter (never resets)
   uint64_t prevUliter        = 0;
   uint32_t prevTime          = 0;
   float    lpm               = 0;   // litres per minute
@@ -183,46 +182,59 @@ public:
   float    std  = 0;
 #endif
 
-  void calcAndReset() {
+  void updateFlowRate() {
     uint32_t now = millis();
     uint32_t dt  = now - prevTime;
-    if (dt > 10) {
-      lpm      = 60000.0f * (float)(uliter - prevUliter) / dt / 1e6f;
+    if (dt > 10) { // check for at least 10 ms to avoid divide-by-zero or inaccurate readings
+      lpm        = 60000.0f * (float)(uliter - prevUliter) / dt / 1e6f;
       prevUliter = uliter;
       prevTime   = now;
     }
+
 #ifdef FLOW_CALIBRATE
-    if (count >= 10) {
-      mean = sum / count;
-      float a = (float)varSum / count - (float)(mean - meanEst) * (mean - meanEst);
-      std  = (a >= 0) ? sqrtf(a) : 999.0f;
-      count = sum = varSum = 0;
+    if (count < 10) {
+      return false;
     }
+    mean = sum/count;
+    float a = (float)varSum/count - pow2((int)mean - (int)meanEst);
+    if (a >= 0) {
+      std = sqrt(a);
+    } else std = 999;
+    count = 0;
+    sum = 0;
+    varSum = 0;
 #endif
+    return true;
   }
 };
 
 // ISR helper – called from pin-specific wrappers below
-void IRAM_ATTR flowISR(FlowMeter* f) {
-  f->pulses++;              // raw pulse count for diagnostics
-  uint32_t now   = millis();
+// for some reason the interrupt function has issues when it is a class method
+void IRAM_ATTR isr(FlowMeter* f) {
+  uint32_t now = millis();
   uint32_t delta = now - f->lastTime;
-  f->lastTime    = now;
-  if (delta > 1000) delta = 1000;
-  // YF-S201 calibration (µL): adjust constants for other sensor models
-  f->uliter += (uint64_t)delta + 2262;
 
 #ifdef FLOW_CALIBRATE
   if (f->count == 0) {
-    f->meanEst = delta; f->sum = 0; f->varSum = 0;
-    f->maxD = f->minD = delta;
+    f->meanEst = delta;
+    f->sum = 0;
+    f->varSum = 0;
+    f->maxd = delta;
+    f->mind = delta;
   }
   f->count++;
-  f->sum    += delta;
-  if (delta < f->minD) f->minD = delta;
-  if (delta > f->maxD) f->maxD = delta;
-  f->varSum += (delta - f->meanEst) * (delta - f->meanEst);
+  f->sum += delta;
+  if (delta < f->mind) f->mind = delta;
+  if (delta > f->maxd) f->maxd = delta;
+  f->varSum += pow2(delta - f->meanEst);
 #endif
+
+  uint32_t ulPerPulse = 2262;  uint32_t ulPerMsLeak = 1; // formula values in microliter from measurements for YF-S201 flow meter
+  // uint32_t ulPerPulse = 2051;  uint32_t ulPerMsLeak = 34; // formula values in microliter from measurements for FY-B10 flow meter
+
+  f->lastTime = now;
+  if (delta > 1000) delta = 1000; // if there is no flow, limit the leak time to 1s
+  f->uliter += ulPerPulse + (ulPerMsLeak * delta);
 }
 
 FlowMeter flowWater, flowSolar;
