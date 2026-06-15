@@ -16,11 +16,23 @@
 #include <Arduino.h>
 #include <LittleFS.h>
 #include <M5GFX.h>
+#include <WiFi.h>
+
+#define USE_WEBSERVER
 
 // ─── Optional features ───────────────────────────────────────────────────────
 #ifdef USE_WEBSERVER
 #  include <AsyncTCP.h>
 #  include <ESPAsyncWebServer.h>
+   // ElegantOTA needs to know to build against ESPAsyncWebServer rather than
+   // the synchronous WebServer - this #define must come before its #include.
+   // If the build still pulls in the sync WebServer/Update path (errors
+   // about WebServer.h / WiFiServer types), edit ELEGANTOTA_USE_ASYNC_WEBSERVER
+   // to 1 directly in <ElegantOTA.h> - some Arduino IDE versions don't honour
+   // sketch-side defines for this library.
+   // from: https://docs.elegantota.pro/getting-started/async-mode#enabling-async-mode
+#  define ELEGANTOTA_USE_ASYNC_WEBSERVER 1
+#  include <ElegantOTA.h>
 #endif
 
 #ifdef USE_SD
@@ -430,7 +442,6 @@ void onShower() {
 
 void onStop() {
   setHeater(HEATER_OFF);
-  setPumpSpeed(80);
   Serial.println("Action: stop");
   showStatus("Verwarming gestopt.");
 }
@@ -812,6 +823,76 @@ void drawDiagOverlay() {
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
+//  WiFi
+// ─────────────────────────────────────────────────────────────────────────────
+
+// Connects to the network configured via STA_SSID/STA_PASSWORD in
+// localconfig.h. Blocks for up to WIFI_TIMEOUT_MS while connecting, then
+// continues regardless - sensors, heater control, and the local display
+// don't depend on the network, so a missing/slow WiFi shouldn't hold up
+// the rest of setup().
+const unsigned long WIFI_TIMEOUT_MS = 10000;
+
+void connectWiFi() {
+  if (strlen(ssid) == 0) {
+    Serial.println("WiFi: no SSID configured, running offline");
+    return;
+  }
+
+  showStatus("WiFi verbinden...");
+  Serial.printf("WiFi: connecting to '%s'", ssid);
+
+  WiFi.mode(WIFI_STA);
+  WiFi.begin(ssid, password);
+
+  unsigned long start = millis();
+  while (WiFi.status() != WL_CONNECTED && millis() - start < WIFI_TIMEOUT_MS) {
+    delay(250);
+    Serial.print(".");
+  }
+  Serial.println();
+
+  if (WiFi.status() == WL_CONNECTED) {
+    String ip = WiFi.localIP().toString();
+    Serial.printf("WiFi: connected, IP %s\n", ip.c_str());
+    showStatus((String("WiFi verbonden: ") + ip).c_str());
+  } else {
+    Serial.println("WiFi: connection failed, continuing offline");
+    showStatus("WiFi niet verbonden - werkt offline.");
+  }
+}
+
+#ifdef USE_WEBSERVER
+// ─────────────────────────────────────────────────────────────────────────────
+//  OTA updates (ElegantOTA, served at http://<device-ip>/update)
+// ─────────────────────────────────────────────────────────────────────────────
+
+unsigned long otaProgressMillis = 0;
+
+void onOTAStart() {
+  Serial.println("OTA: update started");
+  showStatus("Firmware-update gestart...");
+}
+
+void onOTAProgress(size_t current, size_t final) {
+  if (millis() - otaProgressMillis > 1000) {  // log at most once a second
+    otaProgressMillis = millis();
+    Serial.printf("OTA: %u / %u bytes\n", (unsigned)current, (unsigned)final);
+  }
+}
+
+void onOTAEnd(bool success) {
+  if (success) {
+    Serial.println("OTA: update successful, rebooting");
+    showStatus("Update geslaagd, herstart...");
+  } else {
+    Serial.println("OTA: update failed");
+    showStatus("Update mislukt.");
+  }
+}
+#endif  // USE_WEBSERVER
+
+// ─────────────────────────────────────────────────────────────────────────────
 //  setup()
 // ─────────────────────────────────────────────────────────────────────────────
 
@@ -872,6 +953,11 @@ void setup() {
   pt100.begin(MAX31865_2WIRE);
   pt100.enable50Hz(true);   // 50 Hz filter for European mains
 
+  // ── WiFi ───────────────────────────────────────────────────────────────────
+  // Done after GPIO/relays are in a known-safe state, since this can block
+  // for up to WIFI_TIMEOUT_MS.
+  connectWiFi();
+
   // ── NTP ────────────────────────────────────────────────────────────────────
 #ifdef USE_NTP
   configTime(gmtOffset_sec, daylightOffset_s, ntpServer);
@@ -891,9 +977,18 @@ void setup() {
     req->send(200, "text/plain", "\"" VERSION "\"");
   });
 
+  // Firmware/filesystem updates via the browser at http://<device-ip>/update
+  ElegantOTA.begin(&server);
+  ElegantOTA.onStart(onOTAStart);
+  ElegantOTA.onProgress(onOTAProgress);
+  ElegantOTA.onEnd(onOTAEnd);
+
   server.serveStatic("/", LittleFS, "/").setDefaultFile("index.html");
   server.begin();
   Serial.println("HTTP server started");
+  if (WiFi.status() == WL_CONNECTED) {
+    Serial.printf("OTA update page: http://%s/update\n", WiFi.localIP().toString().c_str());
+  }
 #endif
 }
 
@@ -952,7 +1047,7 @@ void loop() {
 
     // ── Display ──────────────────────────────────────────────────────────────
     drawSensorValues();
-    drawDiagOverlay();   // DIAGNOSTIC – remove when relay logic confirmed OK
+    // drawDiagOverlay();   // DIAGNOSTIC – remove when relay logic confirmed OK
 
     // ── Serial debug ─────────────────────────────────────────────────────────
     serialPrintSensors();
@@ -996,6 +1091,7 @@ void loop() {
 
 #ifdef USE_WEBSERVER
   ws.cleanupClients();
+  ElegantOTA.loop();
 #endif
 
   delay(1);
