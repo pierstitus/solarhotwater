@@ -164,6 +164,37 @@ struct Sensors {
 } sensors;
 
 // ─────────────────────────────────────────────────────────────────────────────
+//  Heater state  (moved here so FlowMeter, setHeater, heaterText etc. can use it)
+// ─────────────────────────────────────────────────────────────────────────────
+
+// Heater relay state: bit 0 = PIN_HEATER_300, bit 1 = PIN_HEATER_800,
+// bit 2 = PIN_HEATER_1500. Any combination of relays can be on at once,
+// hence the named combos below. Fixed to uint8_t since only 3 bits are used.
+enum HeaterState : uint8_t {
+  HEATER_OFF          = 0,
+  HEATER_300          = 1 << 0,                                 // 300 W
+  HEATER_800          = 1 << 1,                                 // 800 W
+  HEATER_300_800      = HEATER_300 | HEATER_800,                // 1100 W
+  HEATER_1500         = 1 << 2,                                 // 1500 W
+  HEATER_300_1500     = HEATER_300 | HEATER_1500,               // 1800 W
+  HEATER_800_1500     = HEATER_800 | HEATER_1500,               // 2300 W
+  HEATER_300_800_1500 = HEATER_300 | HEATER_800 | HEATER_1500,  // 2600 W
+};
+
+HeaterState heaterState = HEATER_OFF;
+
+const char* HEATER_TEXT[] = {
+  "off", "300W", "800W", "1100W", "1500W", "1800W", "2300W", "2600W"
+};
+const int HEATER_WATT[] = {
+  0, 300, 800, 800+300, 1500, 1500+300, 1500+800, 1500+800+300
+};
+
+// HEATER_TEXT/HEATER_WATT are indexed 0-7, matching the bit pattern above.
+inline const char* heaterText(HeaterState state)  { return HEATER_TEXT[state]; }
+inline int         heaterWatts(HeaterState state) { return HEATER_WATT[state]; }
+
+// ─────────────────────────────────────────────────────────────────────────────
 //  Flow meters
 // ─────────────────────────────────────────────────────────────────────────────
 
@@ -182,7 +213,7 @@ public:
   float    std  = 0;
 #endif
 
-  void updateFlowRate() {
+  bool updateFlowRate() {
     uint32_t now = millis();
     uint32_t dt  = now - prevTime;
     if (dt > 10) { // check for at least 10 ms to avoid divide-by-zero or inaccurate readings
@@ -210,7 +241,7 @@ public:
 
 // ISR helper – called from pin-specific wrappers below
 // for some reason the interrupt function has issues when it is a class method
-void IRAM_ATTR isr(FlowMeter* f) {
+void IRAM_ATTR flowISR(FlowMeter* f) {
   uint32_t now = millis();
   uint32_t delta = now - f->lastTime;
 
@@ -248,14 +279,6 @@ void IRAM_ATTR isrFlowSolar()  { flowISR(&flowSolar);  }
 
 int pumpSpeed  = 0;
 int pumpError  = 0;
-int heaterState= 0;
-
-const char* HEATER_TEXT[] = {
-  "off", "300W", "800W", "1100W", "1500W", "1800W", "2300W", "2600W"
-};
-const int HEATER_WATT[] = {
-  0, 300, 800, 800+300, 1500, 1500+300, 1500+800, 1500+800+300
-};
 
 float tSolarStartDelta = 25.0f;   // ΔT collector vs boiler to start pump
 
@@ -366,23 +389,12 @@ void setPumpSpeed(int speed) {
 // Forward declaration – defined after the display section below
 void drawHeaterIndicators();
 
-void setHeater(int heat) {
-  heaterState = heat;
-  if (heaterState & 1) {
-    relayOn(PIN_HEATER_300);
-  } else {
-    relayOff(PIN_HEATER_300);
-  }
-  if (heaterState & 2) {
-    relayOn(PIN_HEATER_800);
-  } else {
-    relayOff(PIN_HEATER_800);
-  }
-  if (heaterState & 4) {
-    relayOn(PIN_HEATER_1500);
-  } else {
-    relayOff(PIN_HEATER_1500);
-  }
+void setHeater(HeaterState state) {
+  heaterState = state;
+
+  if (heaterState & HEATER_300)  relayOn(PIN_HEATER_300);  else relayOff(PIN_HEATER_300);
+  if (heaterState & HEATER_800)  relayOn(PIN_HEATER_800);  else relayOff(PIN_HEATER_800);
+  if (heaterState & HEATER_1500) relayOn(PIN_HEATER_1500); else relayOff(PIN_HEATER_1500);
 
   drawHeaterIndicators();
 }
@@ -400,19 +412,19 @@ void showStatus(const char* msg) {
 }
 
 void onBath() {
-  setHeater(4);   // 1500 W – heat up for a bath
+  setHeater(HEATER_1500);   // 1500 W – heat up for a bath
   Serial.println("Action: bath");
   showStatus("Bad gestart – water wordt klaargemaakt...");
 }
 
 void onShower() {
-  setHeater(2);   // 800 W – lighter heat for a shower
+  setHeater(HEATER_800);   // 800 W – lighter heat for a shower
   Serial.println("Action: shower");
   showStatus("Douche gestart – warm water onderweg...");
 }
 
 void onStop() {
-  setHeater(0);
+  setHeater(HEATER_OFF);
   setPumpSpeed(80);
   Serial.println("Action: stop");
   showStatus("Verwarming gestopt.");
@@ -528,13 +540,14 @@ void drawSensorValues() {
 //  Heater indicators
 //
 //  Three circles from the SVG "values" layer, each corresponding to one
-//  heaterState relay bit.  Drawn red when the bit is set, grey when clear.
+//  bit of HeaterState (one relay). Drawn red when the bit is set, grey
+//  when clear.
 //
-//  inkscape:label  cx        cy       heaterState bitmask bit
+//  inkscape:label  cx        cy       HeaterState bit
 //  ─────────────────────────────────────────────────────
-//  300W            999.32    433.93   bit 0  (heaterState & 1)
-//  800W            999.32    310.20   bit 1  (heaterState & 2)
-//  1500W           999.91    464.42   bit 2  (heaterState & 4)
+//  300W            999.32    433.93   bit 0  (HEATER_300)
+//  800W            999.32    310.20   bit 1  (HEATER_800)
+//  1500W           999.91    464.42   bit 2  (HEATER_1500)
 // ─────────────────────────────────────────────────────────────────────────────
 
 struct HeaterIndicator { int16_t cx, cy; uint8_t bit; };
@@ -593,16 +606,16 @@ void updateControl(unsigned long now) {
 
   // ── Heater ───────────────────────────────────────────────────────────────
   // Winter mode, alway heat electric with 300W
-  // if (!heaterState && sensors.tBoilerMiddle < 55.0f) {
-  //   setHeater(4);
+  // if (heaterState == HEATER_OFF && sensors.tBoilerMiddle < 55.0f) {
+  //   setHeater(HEATER_1500);
   //   diagNote("heaterState ON 1500W: tBoilerMiddle < 55");
   // }
-  if (heaterState && (sensors.tBoilerMiddle > 80.0f || sensors.tBoilerTop > 80.0f)) {
-    setHeater(0);
+  if (heaterState != HEATER_OFF && (sensors.tBoilerMiddle > 80.0f || sensors.tBoilerTop > 80.0f)) {
+    setHeater(HEATER_OFF);
     diagNote("heaterState OFF: tBoilerMiddle or tBoilerTop > 80");
   }
-  if ((heaterState & 2) && sensors.tBoilerTop    > 45.0f) { setHeater(0); diagNote("heaterState OFF: 800W bit + tBoilerTop > 45"); }
-  if ((heaterState & 4) && sensors.tBoilerMiddle > 60.0f) { setHeater(0); diagNote("heaterState OFF: 1500W bit + tBoilerMiddle > 60"); }  // FIX: was &5 (300W+1500W), should be &4 (1500W only)
+  if ((heaterState & HEATER_800)  && sensors.tBoilerTop    > 45.0f) { setHeater(HEATER_OFF); diagNote("heaterState OFF: 800W bit + tBoilerTop > 45"); }
+  if ((heaterState & HEATER_1500) && sensors.tBoilerMiddle > 60.0f) { setHeater(HEATER_OFF); diagNote("heaterState OFF: 1500W bit + tBoilerMiddle > 60"); }  // FIX: was &5 (300W+1500W), should be &4 (1500W only)
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -620,7 +633,7 @@ void serialPrintSensors() {
     fmt(sensors.tSolarFrom).c_str(), fmt(sensors.tSolarTo).c_str(),
     fmt(sensors.tTapWater).c_str());
   Serial.printf("flowSolar=%.2f l/m  flowWater=%.2f l/m  pump=%d  heaterState=%dW\n",
-    flowSolar.lpm, flowWater.lpm, pumpSpeed, HEATER_WATT[heaterState]);
+    flowSolar.lpm, flowWater.lpm, pumpSpeed, heaterWatts(heaterState));
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -667,7 +680,7 @@ bool writeLog() {
       sensors.tSolarFrom, sensors.tSolarTo, sensors.tSolar, sensors.tTapWater,
       (float)flowWater.uliter / 1e6f, flowWater.lpm,
       (float)flowSolar.uliter / 1e6f, flowSolar.lpm,
-      HEATER_WATT[heaterState], pumpSpeed);
+      heaterWatts(heaterState), pumpSpeed);
   }
   f.close();
   return true;
@@ -695,9 +708,10 @@ void onWsEvent(AsyncWebSocket* srv, AsyncWebSocketClient* client,
         int s = String((char*)&data[1]).toInt();
         if (s >= 0 && s <= 100) { setPumpSpeed(s); }
       }
-      // "H<0-7>"    → set heaterState bitmask
+      // "H<0-7>"    → set heaterState (0-7 maps directly onto HeaterState's
+      //               underlying bit pattern, see enum above)
       if (data[0] == 'H' && len == 2 && data[1] >= '0' && data[1] <= '7') {
-        setHeater(data[1] - '0');
+        setHeater(static_cast<HeaterState>(data[1] - '0'));
       }
     }
   }
@@ -753,7 +767,7 @@ void drawDiagOverlay() {
   // Line 2 – software state
   snprintf(buf, sizeof(buf),
     "SW    pumpSpeed=%d  pumpError=%d  heaterState=%d (%dW)",
-    pumpSpeed, pumpError, heaterState, HEATER_WATT[heaterState]);
+    pumpSpeed, pumpError, heaterState, heaterWatts(heaterState));
   display.setTextColor(0xFFFF00, 0x1A1A1A);
   display.drawString(buf, DIAG_X + 4, y);
   y += DIAG_LH;
@@ -782,9 +796,9 @@ void drawDiagOverlay() {
   // Line 5 – flow + pump timer age
   unsigned long age = millis() - timePumpStart;
   snprintf(buf, sizeof(buf),
-    "FLOW  solar=%.2flpm [%lu p]  water=%.2flpm [%lu p]  pumpAge=%lus",
-    flowSolar.lpm, (unsigned long)flowSolar.pulses,
-    flowWater.lpm, (unsigned long)flowWater.pulses,
+    "FLOW  solar=%.2flpm [%lu p]  water=%.2flpm [%lu ul]  pumpAge=%lus",
+    flowSolar.lpm, (unsigned long)flowSolar.uliter,
+    flowWater.lpm, (unsigned long)flowWater.uliter,
     age / 1000UL);
   display.setTextColor(0xCCCCCC, 0x1A1A1A);
   display.drawString(buf, DIAG_X + 4, y);
@@ -829,7 +843,7 @@ void setup() {
   pinMode(PIN_HEATER_800,  OUTPUT_OPEN_DRAIN);
   pinMode(PIN_HEATER_1500, OUTPUT_OPEN_DRAIN);
   pinMode(PIN_PUMP,        OUTPUT_OPEN_DRAIN);
-  setHeater(0);
+  setHeater(HEATER_OFF);
   setPumpSpeed(0);
 
   pinMode(PIN_FLOW_SOLAR, INPUT_PULLUP);
@@ -956,7 +970,7 @@ void loop() {
                  ",flowWater:"     + flowWater.lpm         +
                  ",flowSolarTotal:"+ (float)flowSolar.uliter/1e6f +
                  ",flowSolar:"     + flowSolar.lpm         +
-                 ",heaterState:"        + HEATER_WATT[heaterState]   +
+                 ",heaterState:"        + heaterWatts(heaterState)   +
                  ",pump:"          + pumpSpeed              +
                  ",date:"          + datestr).c_str());
 #endif
