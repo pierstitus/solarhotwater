@@ -191,8 +191,13 @@ const int HEATER_WATT[] = {
 };
 
 // HEATER_TEXT/HEATER_WATT are indexed 0-7, matching the bit pattern above.
-inline const char* heaterText(HeaterState state)  { return HEATER_TEXT[state]; }
-inline int         heaterWatts(HeaterState state) { return HEATER_WATT[state]; }
+// Macros used instead of inline functions to avoid Arduino IDE
+// auto-forward-declaration bug with custom enum types in signatures.
+#define heaterText(s)  (HEATER_TEXT[(uint8_t)(s)])
+#define heaterWatts(s) (HEATER_WATT[(uint8_t)(s)])
+
+// Forward declaration needed so Arduino IDE does not auto-generate one before the enum.
+void setHeater(HeaterState state);
 
 // ─────────────────────────────────────────────────────────────────────────────
 //  Flow meters
@@ -376,7 +381,7 @@ void setPumpSpeed(int speed) {
   pumpSpeed = speed;
   if (speed <= 0) {
     relayOff(PIN_PUMP);
-    analogWrite(PIN_PUMP_PWM, 255);
+    analogWrite(PIN_PUMP_PWM, 254); // keep PWM running to keep pump in PWM mode
   } else {
     timePumpStart = millis();
     if (speed > 100) speed = 100;
@@ -817,7 +822,7 @@ void setup() {
   // ── Display ────────────────────────────────────────────────────────────────
   display.init();
   display.setRotation(3);
-  display.setBrightness(255);
+  display.setBrightness(25);
   display.setEpdMode(epd_mode_t::epd_fastest);
   display.setFont(&fonts::Font4);
 
