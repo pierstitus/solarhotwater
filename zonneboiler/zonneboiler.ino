@@ -18,7 +18,9 @@
 #include <M5GFX.h>
 #include <WiFi.h>
 
-#define USE_WEBSERVER
+// #define USE_WEBSERVER
+// #define USE_SD
+// #define USE_NTP
 
 // ─── Optional features ───────────────────────────────────────────────────────
 #ifdef USE_WEBSERVER
@@ -297,7 +299,7 @@ void IRAM_ATTR isrFlowSolar()  { flowISR(&flowSolar);  }
 int pumpSpeed  = 0;
 int pumpError  = 0;
 
-float tSolarStartDelta = 25.0f;   // ΔT collector vs boiler to start pump
+float tSolarStartDelta = 15.0f;   // ΔT collector vs boiler to start pump
 
 // ─────────────────────────────────────────────────────────────────────────────
 //  Timing
@@ -586,17 +588,20 @@ void drawHeaterIndicators() {
 //  Pump & heaterState control logic
 // ─────────────────────────────────────────────────────────────────────────────
 
-void updateControl(unsigned long now) {
+void updateControl() {
+  uint32_t now = millis();
+
   // ── Pump ─────────────────────────────────────────────────────────────────
   if (pumpSpeed == 0
       && sensors.tSolar < 300.0f                              // plausible reading (NaN is always false)
       && sensors.tSolar > sensors.tBoilerMiddle + tSolarStartDelta
       && (now - timePumpStart) > 10 * ONE_MINUTE             // cooldown
-      && sensors.tBoilerMiddle < 90.0f) {
+      && sensors.tBoilerMiddle < 85.0f) {
     setPumpSpeed(80);
     
     diagNote("pump START: solar hot enough, cooldown elapsed");
   }
+  now = millis();
   if (pumpSpeed > 50 && (now - timePumpStart) > 30000) {
     setPumpSpeed(8);   // ramp down to slow speed
     diagNote("pump RAMP-DOWN to 8 after 30s");
@@ -1043,7 +1048,7 @@ void loop() {
     flowWater.updateFlowRate();
 
     // ── Control ──────────────────────────────────────────────────────────────
-    updateControl(now);
+    updateControl();
 
     // ── Display ──────────────────────────────────────────────────────────────
     drawSensorValues();
