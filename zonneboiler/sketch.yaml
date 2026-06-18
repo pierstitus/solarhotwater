@@ -1,0 +1,15 @@
+default_profile: tab5
+
+profiles:
+  tab5:
+    fqbn: m5stack:esp32:m5stack_tab5
+    platforms:
+      - platform: m5stack:esp32 (3.3.7)
+        platform_index_url: https://static-cdn.m5stack.com/resource/arduino/package_m5stack_index.json
+    libraries:
+      - M5Unified (0.2.17)
+      - M5GFX (0.2.23)
+      - OneWireNg (0.14.1)
+      - DallasTemperature (4.0.6)
+      - Adafruit MAX31865 library (1.6.2)
+      - Adafruit BusIO (1.17.4)
