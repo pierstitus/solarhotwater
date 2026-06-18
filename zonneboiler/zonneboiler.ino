@@ -129,8 +129,10 @@ constexpr int32_t BTN_X        = (BTN_AREA_W - BTN_W) / 2;  // 270
 constexpr int32_t BTN_BATH_Y   = 130;
 constexpr int32_t BTN_SHOWER_Y = BTN_BATH_Y   + BTN_H + BTN_GAP;  // 270
 constexpr int32_t BTN_STOP_Y   = BTN_SHOWER_Y + BTN_H + BTN_GAP;  // 410
+constexpr int32_t BTN_PUMP_H   =  70;          // smaller than the main buttons
+constexpr int32_t BTN_PUMP_Y   = BTN_STOP_Y   + BTN_H + BTN_GAP;  // 550  – force-pump button
 constexpr int32_t STATUS_X     =  40;
-constexpr int32_t STATUS_Y     = BTN_STOP_Y   + BTN_H + BTN_GAP;  // 550
+constexpr int32_t STATUS_Y     = BTN_PUMP_Y   + BTN_PUMP_H + BTN_GAP;  // 650
 constexpr int32_t STATUS_W     = BTN_AREA_W - 2 * STATUS_X;
 constexpr int32_t STATUS_H     =  40;
 
@@ -419,7 +421,7 @@ void setHeater(HeaterState state) {
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
-//  Button actions  (stubs – implement behaviour here later)
+//  Button actions
 // ─────────────────────────────────────────────────────────────────────────────
 
 void showStatus(const char* msg) {
@@ -448,6 +450,12 @@ void onStop() {
   showStatus("Verwarming gestopt.");
 }
 
+void onForcePump() {
+  setPumpSpeed(80);
+  Serial.println("Action: force pump speed 80");
+  showStatus("Pomp handmatig aan.");
+}
+
 // ─────────────────────────────────────────────────────────────────────────────
 //  Button rendering
 // ─────────────────────────────────────────────────────────────────────────────
@@ -464,9 +472,10 @@ void drawButton(int32_t x, int32_t y, int32_t w, int32_t h,
 }
 
 void drawButtons() {
-  drawButton(BTN_X, BTN_BATH_Y,   BTN_W, BTN_H, "Bad",    0x1967B0);  // deep blue
-  drawButton(BTN_X, BTN_SHOWER_Y, BTN_W, BTN_H, "Douche", 0x0F7B6C);  // teal
-  drawButton(BTN_X, BTN_STOP_Y,   BTN_W, BTN_H, "Stop",   0x8B0000);  // dark red
+  drawButton(BTN_X, BTN_BATH_Y,   BTN_W, BTN_H,      "Bad",       0x1967B0);  // deep blue
+  drawButton(BTN_X, BTN_SHOWER_Y, BTN_W, BTN_H,      "Douche",    0x0F7B6C);  // teal
+  drawButton(BTN_X, BTN_STOP_Y,   BTN_W, BTN_H,      "Stop",      0x8B0000);  // dark red
+  drawButton(BTN_X, BTN_PUMP_Y,   BTN_W, BTN_PUMP_H, "Pomp",   0x5A3E8A);  // purple
   showStatus("Tik een knop om te starten.");
 }
 
@@ -495,6 +504,8 @@ void handleTouch() {
       onShower();
     } else if (y >= BTN_STOP_Y && y <= BTN_STOP_Y + BTN_H) {
       onStop();
+    } else if (y >= BTN_PUMP_Y && y <= BTN_PUMP_Y + BTN_PUMP_H) {
+      onForcePump();
     }
   }
 }
@@ -598,7 +609,7 @@ void updateControl() {
       && (now - timePumpStart) > 10 * ONE_MINUTE             // cooldown
       && sensors.tBoilerMiddle < 85.0f) {
     setPumpSpeed(80);
-    
+
     diagNote("pump START: solar hot enough, cooldown elapsed");
   }
   now = millis();
