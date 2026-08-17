@@ -627,7 +627,7 @@ void updateControl() {
     diagNote("pump RAMP-DOWN to 8 after 30s");
   }
   if (pumpSpeed > 0
-      && (((now - timePumpStart) > 5 * ONE_MINUTE
+      && (((now - timePumpStart) > 2 * ONE_MINUTE
            && sensors.tSolarFrom < sensors.tSolarTo)
           || sensors.tBoilerTop    > 85.0f
           || sensors.tBoilerMiddle > 85.0f
