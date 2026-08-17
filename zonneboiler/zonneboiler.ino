@@ -540,6 +540,18 @@ void drawValue(int16_t rectX, int16_t rectY, float value, int decimals = 1) {
   }
 }
 
+// Returns instantaneous solar thermal power in Watts.
+// P = flowRate_L_per_s * deltaT_C * specific_heat_J_per_kg_C
+// Water density ≈ 1 kg/L, specific heat ≈ 4186 J/(kg·°C).
+// Returns SENSOR_INVALID when any required input is unavailable.
+float solarPowerWatts() {
+  if (!isValid(sensors.tSolarFrom) || !isValid(sensors.tSolarTo))
+    return SENSOR_INVALID;
+  float flowLps = flowSolar.lpm / 60.0f;   // L/min → L/s
+  float deltaT  = sensors.tSolarFrom - sensors.tSolarTo;
+  return flowLps * deltaT * 4186.0f;
+}
+
 void drawSensorValues() {
   display.setFont(&fonts::Font4);   // ~21 px, matches SVG font-size
 
@@ -555,6 +567,7 @@ void drawSensorValues() {
   drawValue( 908, 353, sensors.tSolarFrom, 1);
   drawValue( 877, 405, sensors.tSolarTo,   1);
   drawValue( 892, 453, flowSolar.lpm,      2);
+  drawValue( 892, 541, solarPowerWatts(),  0);   // solar thermal power [W]
 
   // Boiler
   drawValue(1039, 259, sensors.tBoilerTop,    1);
