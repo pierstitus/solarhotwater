@@ -9,7 +9,7 @@
    id="svg1"
    inkscape:version="1.4.4 (1:1.4.4+202605061432+dcaf3e7d9e)"
    sodipodi:docname="tab5_screen.svg"
-   inkscape:export-filename="tab5_screen.png"
+   inkscape:export-filename="data/tab5_screen.png"
    inkscape:export-xdpi="96"
    inkscape:export-ydpi="96"
    xmlns:inkscape="http://www.inkscape.org/namespaces/inkscape"
@@ -30,8 +30,8 @@
      showgrid="true"
      showguides="true"
      inkscape:zoom="0.95291067"
-     inkscape:cx="648.01457"
-     inkscape:cy="372.01808"
+     inkscape:cx="845.30484"
+     inkscape:cy="480.10796"
      inkscape:window-width="1920"
      inkscape:window-height="1048"
      inkscape:window-x="0"
@@ -295,19 +295,31 @@
     <text
        xml:space="preserve"
        style="font-size:21.3333px;line-height:1.25;font-family:sans-serif;text-align:start;text-anchor:start"
-       x="1022.743"
-       y="132.2394"
+       x="1100.3998"
+       y="106.00399"
        id="text22"><tspan
          sodipodi:role="line"
          id="tspan22"
-         x="1022.743"
-         y="132.2394"
+         x="1100.3998"
+         y="106.00399"
          style="font-size:21.3333px">Totaal:</tspan></text>
+    <text
+       xml:space="preserve"
+       style="font-size:21.3333px;line-height:1.25;font-family:sans-serif;text-align:start;text-anchor:start"
+       x="944.61041"
+       y="558.59857"
+       id="text4"><tspan
+         sodipodi:role="line"
+         id="tspan4"
+         x="944.61041"
+         y="558.59857"
+         style="font-size:21.3333px">W</tspan></text>
   </g>
   <g
      inkscape:groupmode="layer"
      id="layer6"
-     inkscape:label="values">
+     inkscape:label="values"
+     style="display:inline">
     <rect
        style="fill:#deb822;stroke-width:0.755906;stroke-linecap:round;stroke-linejoin:round"
        id="rect1"
@@ -409,5 +421,13 @@
        x="1109.1226"
        y="114.64082"
        inkscape:label="flowWater" />
+    <rect
+       style="fill:#deb822;stroke-width:0.755906;stroke-linecap:round;stroke-linejoin:round"
+       id="rect4"
+       width="50"
+       height="24"
+       x="892"
+       y="541"
+       inkscape:label="SolarWatts" />
   </g>
 </svg>
