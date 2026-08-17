@@ -435,24 +435,21 @@ void showStatus(const char* msg) {
 void onBath() {
   setHeater(HEATER_1500);   // 1500 W – heat up for a bath
   Serial.println("Action: bath");
-  showStatus("Bad gestart – water wordt klaargemaakt...");
 }
 
 void onShower() {
   setHeater(HEATER_800);   // 800 W – lighter heat for a shower
   Serial.println("Action: shower");
-  showStatus("Douche gestart – warm water onderweg...");
 }
 
 void onStop() {
   setHeater(HEATER_OFF);
   Serial.println("Action: stop");
-  showStatus("Verwarming gestopt.");
 }
 
 void onForcePump() {
   setPumpSpeed(80);
-  Serial.println("Action: force pump speed 80");
+  Serial.println("Action: force pump on");
   showStatus("Pomp handmatig aan.");
 }
 
@@ -476,7 +473,6 @@ void drawButtons() {
   drawButton(BTN_X, BTN_SHOWER_Y, BTN_W, BTN_H,      "Douche",    0x0F7B6C);  // teal
   drawButton(BTN_X, BTN_STOP_Y,   BTN_W, BTN_H,      "Stop",      0x8B0000);  // dark red
   drawButton(BTN_X, BTN_PUMP_Y,   BTN_W, BTN_PUMP_H, "Pomp",   0x5A3E8A);  // purple
-  showStatus("Tik een knop om te starten.");
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -556,17 +552,17 @@ void drawSensorValues() {
   display.setFont(&fonts::Font4);   // ~21 px, matches SVG font-size
 
   // Collector (PT100)
-  drawValue( 904,  40, sensors.tSolar, 1);
+  drawValue( 904,  40, sensors.tSolar, 0);
 
   // Tap-water circuit
   drawValue( 998, 157, sensors.tTapWater,  1);
-  drawValue(1109, 157, flowWater.lpm,      2);
+  drawValue(1109, 157, flowWater.lpm,      1);
   drawValue(1109, 114, (float)flowWater.uliter / 1000000.0f, 2);  // total litres
 
   // Solar circuit
   drawValue( 908, 353, sensors.tSolarFrom, 1);
   drawValue( 877, 405, sensors.tSolarTo,   1);
-  drawValue( 892, 453, flowSolar.lpm,      2);
+  drawValue( 892, 453, flowSolar.lpm,      1);
   drawValue( 892, 541, solarPowerWatts(),  0);   // solar thermal power [W]
 
   // Boiler
@@ -637,13 +633,15 @@ void updateControl() {
           || sensors.tBoilerMiddle > 85.0f
           || sensors.tSolar        < 10.0f)) {
     setPumpSpeed(0);
+    showStatus("");
     diagNote("pump STOP: temp limit or solar-from<solar-to or solar<10");
   }
   // Pump error: no flow detected
   if (pumpSpeed > 0 && flowSolar.lpm < 0.01f) {
     if (++pumpError > 30) {
       setPumpSpeed(-1);   // fault
-      diagNote("pump FAULT: no flow detected for >30 cycles");
+      showStatus("Pomp error: check water in buffer tank");
+      diagNote("pump FAULT: no flow detected, check water in buffer tank");
     }
   } else {
     pumpError = 0;
@@ -932,7 +930,7 @@ void setup() {
   // ── Display ────────────────────────────────────────────────────────────────
   display.init();
   display.setRotation(3);
-  display.setBrightness(25);
+  display.setBrightness(1);
   display.setEpdMode(epd_mode_t::epd_fastest);
   display.setFont(&fonts::Font4);
 
