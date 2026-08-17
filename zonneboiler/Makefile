@@ -18,7 +18,7 @@ ARDUINO_CLI := arduino-cli
 # LittleFS tools
 # mklittlefs is installed alongside the m5stack core — version numbers resolved dynamically
 MKLITTLEFS := $(firstword $(wildcard $(HOME)/.arduino15/packages/m5stack/tools/mklittlefs/*/mklittlefs))
-ESPTOOL    := $(firstword $(wildcard $(HOME)/.arduino15/packages/m5stack/tools/esptool_py/*/esptool.py))
+ESPTOOL    := $(firstword $(wildcard $(HOME)/.arduino15/packages/m5stack/tools/esptool_py/*/esptool*))
 
 # Filesystem source folder (the 'data' dir next to your .ino)
 DATA_DIR   := data
@@ -85,7 +85,7 @@ $(FS_IMAGE): $(DATA_DIR)
 
 # Upload the LittleFS image to the board
 upload-littlefs: $(FS_IMAGE)
-	python3 $(ESPTOOL) \
+	$(ESPTOOL) \
 		--chip esp32p4 \
 		--port $(PORT) \
 		--baud 921600 \
